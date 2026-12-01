@@ -21,7 +21,6 @@ const modules: NativeModule[] = [
   },
   {
     name: "audio-capture",
-    enabled: process.platform === "win32" || process.platform === "linux",
   },
   {
     name: "media-ctrl",

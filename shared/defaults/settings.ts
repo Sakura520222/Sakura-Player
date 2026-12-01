@@ -57,6 +57,7 @@ export const defaultSystemConfig: SystemConfig = {
     scanDirs: [],
   },
   desktopLyric: {
+    orientation: "horizontal",
     fontSize: 24,
     fontWeight: 600,
     fontFamily: "",

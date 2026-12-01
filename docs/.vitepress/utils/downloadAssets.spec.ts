@@ -11,6 +11,8 @@ describe("parseDownloadAsset", () => {
     ["sakura-player-1.2.0-beta.1-arm64-setup.exe", "Windows", "ARM64", "installer"],
     ["sakura-player-1.2.0-beta.1-x64-portable.exe", "Windows", "x64", "portable"],
     ["sakura-player-1.2.0-beta.1-arm64-portable.exe", "Windows", "ARM64", "portable"],
+    ["sakura-player-1.2.1-x64-portable.zip", "Windows", "x64", "portable"],
+    ["sakura-player-1.2.1-arm64-portable.zip", "Windows", "ARM64", "portable"],
     ["sakura-player-1.2.0-beta.1-x64.dmg", "macOS", "x64", "dmg"],
     ["sakura-player-1.2.0-beta.1-arm64.zip", "macOS", "ARM64", "zip"],
     ["sakura-player-1.2.0-beta.1-arm64.AppImage", "Linux", "ARM64", "AppImage"],
@@ -93,7 +95,7 @@ describe("sortDownloadAssets", () => {
 
 describe("实际发行配置与下载页的命名兼容", () => {
   it("保留全部平台的原有包格式", () => {
-    expect(builder.win?.target).toEqual(["nsis", "portable"]);
+    expect(builder.win?.target).toEqual(["nsis", "zip"]);
     expect(builder.mac?.target).toEqual(["dmg", "zip"]);
     expect(builder.linux?.target).toEqual(["AppImage", "deb", "rpm", "tar.gz", "pacman"]);
   });
@@ -101,7 +103,7 @@ describe("实际发行配置与下载页的命名兼容", () => {
   it.each(["x64", "arm64"])("识别实际模板生成的 %s 全部九种包格式", (arch) => {
     const packages = [
       [builder.nsis?.artifactName, "exe", "Windows", "installer"],
-      [builder.portable?.artifactName, "exe", "Windows", "portable"],
+      [builder.win?.artifactName, "zip", "Windows", "portable"],
       [builder.dmg?.artifactName, "dmg", "macOS", "dmg"],
       [builder.mac?.artifactName, "zip", "macOS", "zip"],
       [builder.appImage?.artifactName, "AppImage", "Linux", "AppImage"],

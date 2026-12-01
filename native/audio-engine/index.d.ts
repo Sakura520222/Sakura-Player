@@ -97,6 +97,8 @@ export declare class AudioPlayer {
   setExclusiveMode(enabled: boolean, direct?: boolean | undefined | null): Promise<void>
   /** 注册事件回调，Rust 侧会在状态变化、位置更新、播放结束时主动调用 */
   onEvent(callback: (event: JsPlayerEvent) => void): void
+  /** 获取当前播放代次，校验原生队列里等待推送的事件 */
+  getPlaybackGeneration(): number
   /** 当前平台是否支持原生音频设备监听 */
   supportsDeviceWatcher(): boolean
   /**
@@ -429,6 +431,8 @@ export interface JsPlaybackRange {
 export interface JsPlayerEvent {
   /** 事件类型："stateChanged" | "ended" | "sourceError" | "position" | "transitionChanged" | "fftData" | "outputStalled" | "outputFailed" | "outputFallback" */
   type: string
+  /** 由事件生产者捕获的播放代次 */
+  generation: number
   /** 状态（仅 stateChanged 时有值） */
   state?: string
   /** 位置（秒，仅 position 时有值） */

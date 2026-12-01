@@ -21,6 +21,8 @@ const PLATFORM_TO_PLUGIN_SOURCE: Record<Platform, string> = {
 
 /** 解析选项 */
 export interface ResolveTrackSourceOptions {
+  /** 当前磁盘缓存已读失败，恢复时直接选择其他源 */
+  skipCache?: boolean;
   /** 已下载文件加载失败时跳过，继续解析缓存或在线音源 */
   skipDownloaded?: boolean;
   /** 将解析失败原因交给播放流程，供提示和跳曲决策使用 */
@@ -68,6 +70,7 @@ export type OnlineResolveResult =
       ok: true;
       url: string;
       isTrial: boolean;
+      refreshAt?: number;
       provider: "jfjt" | "official" | "plugin" | "trial";
       pluginId?: string;
       actualLevel?: QualityLevel;
@@ -206,7 +209,7 @@ const resolveOnlineUrl = async (
   options: ResolveTrackSourceOptions = {},
 ): Promise<OnlineResolveResult> => {
   const settings = useSettingsStore();
-  let trialUrl: string | null = null;
+  let trial: { url: string; refreshAt?: number } | null = null;
   let officialErrorCode: ErrorCode | null = null;
   if (track.source === "netease" && !options.skipOfficialOnline) {
     const user = useUserStore();
@@ -226,6 +229,7 @@ const resolveOnlineUrl = async (
         return {
           ok: true,
           url: resolved.url,
+          refreshAt: resolved.refreshAt,
           isTrial: false,
           provider: resolved.source ?? "official",
           ...(resolved.actualLevel ? { actualLevel: resolved.actualLevel } : {}),
@@ -233,7 +237,7 @@ const resolveOnlineUrl = async (
           ...(resolved.metadata ? { metadata: resolved.metadata } : {}),
         };
       } else {
-        trialUrl = resolved.url;
+        trial = resolved;
       }
     } catch (err) {
       console.warn("[audio-source] official URL resolve failed:", err);
@@ -266,10 +270,16 @@ const resolveOnlineUrl = async (
   }
   const pluginResolved = await resolveByPlugin(track, songLevel, options.skipPluginIds ?? []);
   if (pluginResolved.ok) return pluginResolved;
-  if (trialUrl && settings.player.allowTrialPlay) {
-    return { ok: true, url: trialUrl, isTrial: true, provider: "trial" };
+  if (trial && settings.player.allowTrialPlay) {
+    return {
+      ok: true,
+      url: trial.url,
+      refreshAt: trial.refreshAt,
+      isTrial: true,
+      provider: "trial",
+    };
   }
-  if (trialUrl) return { ok: false, errorCode: ErrorCode.NETEASE_TRIAL_DISABLED };
+  if (trial) return { ok: false, errorCode: ErrorCode.NETEASE_TRIAL_DISABLED };
   if (officialErrorCode) return { ok: false, errorCode: officialErrorCode };
   return pluginResolved;
 };
@@ -281,6 +291,8 @@ const resolveOnlineUrl = async (
  */
 export interface ResolvedTrackSource {
   source: string;
+  /** 下次打开网络音源前应当重新取址的时间戳，单位为毫秒 */
+  refreshAt?: number;
   fromCache: boolean;
   provider: "local" | "download" | "cache" | "streaming" | "jfjt" | "official" | "plugin" | "trial";
   pluginId?: string;
@@ -357,7 +369,7 @@ export const resolveTrackSource = async (
   }
   const cacheKey = cacheKeyForTrack(track, songLevel);
   const cacheEnabled = settings.system.cache?.songCache?.enabled === true && cacheKey !== null;
-  if (cacheEnabled) {
+  if (cacheEnabled && !options.skipCache) {
     const cached = await window.api.cache.song.lookup(cacheKey!);
     if (cached) return { source: cached, fromCache: true, provider: "cache" };
   }
@@ -399,6 +411,7 @@ export const resolveTrackSource = async (
       const url = resolved.url;
       const result: ResolvedTrackSource = {
         source: url,
+        refreshAt: resolved.refreshAt,
         fromCache: false,
         provider: resolved.provider,
         pluginId: resolved.pluginId,
@@ -413,6 +426,7 @@ export const resolveTrackSource = async (
         if (resolved.provider === "jfjt" && !resolved.actualLevel) return result;
         result.cacheRequest = async (preloadId, signal) => {
           if (signal?.aborted) return null;
+          if (resolved.refreshAt != null && resolved.refreshAt <= Date.now()) return null;
           return window.api.cache.song.fetch(resolvedKey, track.source, url, preloadId);
         };
       }

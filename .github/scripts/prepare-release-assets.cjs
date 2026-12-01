@@ -11,7 +11,7 @@ const { resolveChannel } = require("./release-metadata.cjs");
 const MANIFEST_SUFFIXES = ["", "-mac", "-linux", "-linux-arm64"];
 const SKIP_FILES = new Set(["builder-debug.yml", "builder-effective-config.yaml"]);
 const PACKAGE_FORMATS = {
-  "": { arches: ["x64", "arm64"], extensions: ["setup.exe", "portable.exe"] },
+  "": { arches: ["x64", "arm64"], extensions: ["setup.exe", "portable.zip"] },
   "-mac": { arches: ["x64", "arm64"], extensions: ["dmg", "zip"] },
   "-linux": { arches: ["x64"], extensions: ["AppImage", "deb", "rpm", "tar.gz", "pacman"] },
   "-linux-arm64": { arches: ["arm64"], extensions: ["AppImage", "deb", "rpm", "tar.gz", "pacman"] },

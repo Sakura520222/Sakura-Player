@@ -30,8 +30,8 @@ const writeManifest = (dir, name, version, asset) => {
 
 const createFixture = (root, version, channel) => {
   const assets = [
-    ["win-x64", `${channel}.yml`, "x64", ["setup.exe", "portable.exe"]],
-    ["win-arm64", `${channel}.yml`, "arm64", ["setup.exe", "portable.exe"]],
+    ["win-x64", `${channel}.yml`, "x64", ["setup.exe", "portable.zip"]],
+    ["win-arm64", `${channel}.yml`, "arm64", ["setup.exe", "portable.zip"]],
     ["mac-x64", `${channel}-mac.yml`, "x64", ["zip", "dmg"]],
     ["mac-arm64", `${channel}-mac.yml`, "arm64", ["zip", "dmg"]],
     ["linux-x64", `${channel}-linux.yml`, "x64", ["AppImage", "deb", "rpm", "tar.gz", "pacman"]],

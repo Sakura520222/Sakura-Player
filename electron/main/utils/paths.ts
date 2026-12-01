@@ -4,14 +4,36 @@ import path from "node:path";
 import type { AutoMixComponentId } from "@shared/types/automix";
 
 /**
- * 便携模式使用独立目录，避免与同目录的上游便携版共享配置、数据库和登录状态。
+ * 解析并初始化便携模式
+ *
+ * 兼容两类触发方式并始终写入独立的 `SakuraPlayerData` 目录，避免与上游便携版共享数据：
+ * 1) 显式环境变量 `PORTABLE_EXECUTABLE_DIR`（旧便携版及自动化隔离测试）
+ * 2) 打包后的 Windows 环境：exe 同级存在 `.portable` 标记文件或 `SakuraPlayerData` 目录
+ * @returns 是否处于便携模式
  */
-if (process.env.PORTABLE_EXECUTABLE_DIR) {
-  const portableUserData = path.join(process.env.PORTABLE_EXECUTABLE_DIR, "SakuraPlayerData");
+const resolvePortableMode = (): boolean => {
+  let portableRoot: string | null = null;
+  if (process.env.PORTABLE_EXECUTABLE_DIR) {
+    portableRoot = process.env.PORTABLE_EXECUTABLE_DIR;
+  } else if (app.isPackaged && process.platform === "win32") {
+    const exeDir = path.dirname(app.getPath("exe"));
+    const sentinelPath = path.join(exeDir, ".portable");
+    const dataDir = path.join(exeDir, "SakuraPlayerData");
+    if (existsSync(sentinelPath) || existsSync(dataDir)) {
+      portableRoot = exeDir;
+    }
+  }
+  if (!portableRoot) return false;
+  const portableUserData = path.join(portableRoot, "SakuraPlayerData");
   if (!existsSync(portableUserData)) mkdirSync(portableUserData, { recursive: true });
   app.setPath("userData", portableUserData);
   app.setPath("sessionData", portableUserData);
-}
+  process.env.SPLAYER_PORTABLE = "1";
+  return true;
+};
+
+/** 当前是否以便携模式运行 */
+export const isPortableMode = resolvePortableMode();
 
 /**
  * 统一数据根目录

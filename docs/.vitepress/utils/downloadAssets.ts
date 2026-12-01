@@ -59,7 +59,7 @@ export const parseDownloadAsset = (
 
   let platform = "";
   let format = "";
-  if (lower.endsWith(".exe")) {
+  if (lower.endsWith(".exe") || (lower.endsWith(".zip") && lower.includes("portable"))) {
     platform = "Windows";
     format = lower.includes("portable") ? "portable" : "installer";
   } else if (lower.endsWith(".dmg") || lower.endsWith(".zip")) {

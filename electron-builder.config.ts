@@ -40,6 +40,7 @@ const config: Configuration = {
   directories: { buildResources: "public" },
   fileAssociations,
   afterPack: "./scripts/after-pack.ts",
+  afterAllArtifactBuild: "./scripts/after-all-artifact-build.ts",
   compression: "maximum",
   generateUpdatesFilesForAllChannels: true,
   files: [
@@ -126,9 +127,9 @@ const config: Configuration = {
   win: {
     executableName: "Sakura-Player",
     icon: "public/icons/logo.ico",
-    artifactName: "${name}-${version}-${arch}.${ext}",
+    artifactName: "${name}-${version}-${arch}-portable.${ext}",
     forceCodeSigning: false,
-    target: ["nsis", "portable"],
+    target: ["nsis", "zip"],
     // Windows 协议由应用设置按需注册，安装器不抢占共享的 orpheus 默认处理器。
   },
   nsis: {
@@ -149,9 +150,6 @@ const config: Configuration = {
     allowToChangeInstallationDirectory: true,
     license: "build/license.txt",
   },
-  portable: {
-    artifactName: "${name}-${version}-${arch}-portable.${ext}",
-  },
   mac: {
     executableName: "Sakura-Player",
     icon: "public/icons/icon.icns",
@@ -162,9 +160,11 @@ const config: Configuration = {
     darkModeSupport: true,
     category: "public.app-category.music",
     entitlementsInherit: "public/entitlements.mac.plist",
+    extraResources: [{ from: "resources/mac", to: ".", filter: ["*.lproj/InfoPlist.strings"] }],
     extendInfo: {
       NSCameraUsageDescription: "Application requests access to the device's camera.",
-      NSMicrophoneUsageDescription: "Application requests access to the device's microphone.",
+      NSMicrophoneUsageDescription: "Use the microphone to identify music playing nearby.",
+      NSAudioCaptureUsageDescription: "Capture system audio to identify music playing on this Mac.",
       NSDocumentsFolderUsageDescription:
         "Application requests access to the user's Documents folder.",
       NSDownloadsFolderUsageDescription:

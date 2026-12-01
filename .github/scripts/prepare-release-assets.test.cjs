@@ -17,9 +17,9 @@ const { createArtifact, createFixture, withFixture } = require("./release-fixtur
 // 独立记录失败运行的实际文件名，避免测试与生产代码共享命名规则。
 const REAL_PACKAGES = [
   ["win-x64", "sakura-player-1.2.0-beta.1-x64-setup.exe"],
-  ["win-x64", "sakura-player-1.2.0-beta.1-x64-portable.exe"],
+  ["win-x64", "sakura-player-1.2.0-beta.1-x64-portable.zip"],
   ["win-arm64", "sakura-player-1.2.0-beta.1-arm64-setup.exe"],
-  ["win-arm64", "sakura-player-1.2.0-beta.1-arm64-portable.exe"],
+  ["win-arm64", "sakura-player-1.2.0-beta.1-arm64-portable.zip"],
   ["mac-x64", "sakura-player-1.2.0-beta.1-x64.dmg"],
   ["mac-x64", "sakura-player-1.2.0-beta.1-x64.zip"],
   ["mac-arm64", "sakura-player-1.2.0-beta.1-arm64.dmg"],
@@ -223,7 +223,7 @@ for (const folder of ["win-x64", "win-arm64", "mac-x64", "mac-arm64", "linux-x64
 
 test("未被清单引用的便携包也必须存在", () => {
   withFixture(({ src, out, version }) => {
-    fs.unlinkSync(path.join(src, "win-arm64", `sakura-player-${version}-arm64-portable.exe`));
+    fs.unlinkSync(path.join(src, "win-arm64", `sakura-player-${version}-arm64-portable.zip`));
     assert.throws(() => prepareReleaseAssets(src, out, version), /缺少发行物/);
   });
 });

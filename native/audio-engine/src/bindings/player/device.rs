@@ -5,12 +5,14 @@ enum ReinitOutcome {
     /// 提交完成或被新的播放操作取代，资源已经在阻塞线程处理
     Committed(Result<bool>),
     /// 无法从原位置恢复解码（或输出采样率已变），需要重新加载音源
-    Reload {
-        source: Option<String>,
-        was_playing: bool,
-    },
+    Reload,
     /// 输出重建失败：设备错误，播放器保留曲目进入暂停
-    OutputFailed { error: anyhow::Error },
+    OutputFailed {
+        error: anyhow::Error,
+    },
+    InputFailed {
+        error: anyhow::Error,
+    },
 }
 
 #[napi]
@@ -34,6 +36,7 @@ impl AudioPlayer {
             exclusive_mode,
             direct,
             on_fallback,
+            fallback_generation,
         ) = {
             let mut player = self.inner.lock();
             if player.is_finished() {
@@ -59,6 +62,7 @@ impl AudioPlayer {
                 exclusive_mode,
                 player.direct_request(None),
                 on_fallback,
+                player.playback_generation(),
             )
         };
         let position = range.start;
@@ -68,8 +72,6 @@ impl AudioPlayer {
                 old_threads,
                 normalization_enabled,
                 normalization_gain,
-                current_source,
-                was_playing,
                 original_sample_rate,
                 original_bits,
                 output: old_output,
@@ -77,6 +79,7 @@ impl AudioPlayer {
                 token,
                 equalizer,
                 tempo,
+                ..
             } = take;
 
             let inner = Arc::clone(&self.inner);
@@ -102,16 +105,16 @@ impl AudioPlayer {
                     Err(error) => return ReinitOutcome::OutputFailed { error },
                 };
                 let Some(mut decoder_data) = decoder_data else {
-                    return ReinitOutcome::Reload {
-                        source: current_source,
-                        was_playing,
-                    };
+                    return ReinitOutcome::Reload;
                 };
-                if !decoder_data.seek(position) {
-                    return ReinitOutcome::Reload {
-                        source: current_source,
-                        was_playing,
-                    };
+                if let Err(error) = decoder_data.seek(position) {
+                    if !matches!(
+                        crate::error::AudioErrorKind::classify(&error),
+                        crate::error::AudioErrorKind::DecodeFailed
+                    ) {
+                        return ReinitOutcome::InputFailed { error };
+                    }
+                    return ReinitOutcome::Reload;
                 }
                 let (output, shared, playback) = match PlaybackHandle::prepare(output, fft) {
                     Ok(prepared) => prepared,
@@ -119,10 +122,7 @@ impl AudioPlayer {
                 };
                 if let Err(error) = decoder_data.reconfigure_player_output(&shared) {
                     warn!(error = %error, "输出格式变化后重建重采样器失败");
-                    return ReinitOutcome::Reload {
-                        source: current_source,
-                        was_playing,
-                    };
+                    return ReinitOutcome::Reload;
                 }
 
                 shared.set_normalization_enabled(normalization_enabled);
@@ -144,10 +144,7 @@ impl AudioPlayer {
                     Ok(handle) => handle,
                     Err(error) => {
                         warn!(error = %error, "输出重建后启动解码线程失败");
-                        return ReinitOutcome::Reload {
-                            source: current_source,
-                            was_playing,
-                        };
+                        return ReinitOutcome::Reload;
                     }
                 };
 
@@ -169,29 +166,7 @@ impl AudioPlayer {
                     }
                     return Ok(());
                 }
-                ReinitOutcome::Reload {
-                    source,
-                    was_playing,
-                } => {
-                    if !self.inner.lock().is_load_token_current(token) {
-                        return Ok(());
-                    }
-                    if let Some(src) = source {
-                        let is_remote = src.starts_with("http://") || src.starts_with("https://");
-                        if let Err(e) = self.load(src, Some(was_playing), None, Some(range)).await {
-                            if is_cancelled_napi_error(&e) {
-                                return Ok(());
-                            }
-                            // 远端源恢复重开失败（多半 URL 过期）：发 sourceError 交 JS 重解析
-                            if is_remote && !is_device_napi_error(&e) {
-                                self.inner.lock().emit_source_error();
-                                return Ok(());
-                            }
-                            return Err(e);
-                        }
-                    }
-                    return Ok(());
-                }
+                ReinitOutcome::Reload => {}
                 ReinitOutcome::OutputFailed { error } => {
                     let mut player = self.inner.lock();
                     if !player.is_load_token_current(token) {
@@ -202,21 +177,35 @@ impl AudioPlayer {
                     warn!(error = %error, "输出重建失败，播放器进入暂停态");
                     return Err(error).into_napi();
                 }
+                ReinitOutcome::InputFailed { error } => {
+                    let mut player = self.inner.lock();
+                    if player.is_load_token_current(token) {
+                        player.enter_paused_for_recovery();
+                        let reason = crate::error::AudioErrorKind::classify(&error)
+                            .napi_reason(format_args!("{error:#}"));
+                        player.emit_source_error(reason, position);
+                    }
+                    return Ok(());
+                }
             }
         }
 
         // 没有 decoder_thread（例如上次 reinit 失败），但存在待恢复的曲目，走重新加载
         if let Some(src) = fallback_source {
             let is_remote = src.starts_with("http://") || src.starts_with("https://");
+            let resume = was_playing_fallback && self.inner.lock().state() == PlayerState::Playing;
             if let Err(e) = self
-                .load(src, Some(was_playing_fallback), None, Some(range))
+                .load_at(src, resume, None, Some(range), Some(fallback_generation))
                 .await
             {
                 if is_cancelled_napi_error(&e) {
                     return Ok(());
                 }
                 if is_remote && !is_device_napi_error(&e) {
-                    self.inner.lock().emit_source_error();
+                    let player = self.inner.lock();
+                    if player.is_load_token_current(fallback_generation.wrapping_add(1)) {
+                        player.emit_source_error(e.reason, position);
+                    }
                     return Ok(());
                 }
                 return Err(e);

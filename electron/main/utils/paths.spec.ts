@@ -1,71 +1,110 @@
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({
-  userData: "",
-  getPath: vi.fn(),
-  setPath: vi.fn(),
-  existsSync: vi.fn(),
-  mkdirSync: vi.fn(),
+const state = vi.hoisted(() => ({
+  isPackaged: true,
+  exePath: "",
+  defaultUserData: "",
+  currentUserData: "",
+  currentSessionData: "",
 }));
 
-vi.mock("electron", () => ({ app: { getPath: mocks.getPath, setPath: mocks.setPath } }));
-vi.mock("node:fs", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:fs")>();
-  const fsMock = { ...actual, existsSync: mocks.existsSync, mkdirSync: mocks.mkdirSync };
-  return { ...fsMock, default: fsMock };
-});
+vi.mock("electron", () => ({
+  app: {
+    get isPackaged() {
+      return state.isPackaged;
+    },
+    getPath: (name: string) => {
+      if (name === "exe") return state.exePath;
+      if (name === "userData") return state.currentUserData;
+      return state.defaultUserData;
+    },
+    setPath: (name: string, value: string) => {
+      if (name === "userData") state.currentUserData = value;
+      if (name === "sessionData") state.currentSessionData = value;
+    },
+  },
+}));
 
-describe("Fork 便携数据目录隔离", () => {
-  const portableDir = path.resolve("portable", "音乐播放器");
-  const sakuraData = path.join(portableDir, "SakuraPlayerData");
-  const upstreamData = path.join(portableDir, "UserData");
+describe("便携模式路径解析与目录隔离", () => {
+  let tempRoot: string;
+  const originalPlatform = process.platform;
 
   beforeEach(() => {
     vi.resetModules();
-    vi.clearAllMocks();
     vi.stubEnv("PORTABLE_EXECUTABLE_DIR", undefined);
-    mocks.userData = path.resolve("appData", "Sakura Player");
-    mocks.getPath.mockImplementation(() => mocks.userData);
-    mocks.setPath.mockImplementation((name: string, value: string) => {
-      if (name === "userData") mocks.userData = value;
-    });
-    mocks.existsSync.mockReturnValue(false);
+    delete process.env.SPLAYER_PORTABLE;
+    tempRoot = mkdtempSync(path.join(tmpdir(), "sakura-portable-"));
+    state.isPackaged = true;
+    state.exePath = path.join(tempRoot, "Sakura-Player.exe");
+    state.defaultUserData = path.join(tempRoot, "AppData", "Sakura Player");
+    state.currentUserData = state.defaultUserData;
+    state.currentSessionData = "";
+    Object.defineProperty(process, "platform", { value: "win32", configurable: true });
   });
 
-  afterEach(() => vi.unstubAllEnvs());
-
-  it("安装版保留 Electron 数据路径，不创建便携目录", async () => {
-    const paths = await import("./paths");
-    expect(paths.dataRoot).toBe(path.join(mocks.userData, "app-data"));
-    expect(mocks.setPath).not.toHaveBeenCalled();
-    expect(mocks.mkdirSync).not.toHaveBeenCalled();
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    Object.defineProperty(process, "platform", { value: originalPlatform, configurable: true });
+    delete process.env.SPLAYER_PORTABLE;
+    rmSync(tempRoot, { recursive: true, force: true });
   });
 
-  it("与上游同目录时，配置和 Chromium 会话均写入独立目录", async () => {
+  it("无哨兵时不启用便携模式也不在 exe 同级创建数据目录", async () => {
+    mkdirSync(path.join(tempRoot, "UserData"));
+    const mod = await import("./paths");
+    expect(mod.isPortableMode).toBe(false);
+    expect(process.env.SPLAYER_PORTABLE).toBeUndefined();
+    expect(state.currentUserData).toBe(state.defaultUserData);
+    expect(state.currentSessionData).toBe("");
+    expect(existsSync(path.join(tempRoot, "SakuraPlayerData"))).toBe(false);
+  });
+
+  it("存在 .portable 哨兵时启用便携模式并写入独立 SakuraPlayerData 目录", async () => {
+    writeFileSync(path.join(tempRoot, ".portable"), "");
+    mkdirSync(path.join(tempRoot, "UserData"));
+    const mod = await import("./paths");
+    const expected = path.join(tempRoot, "SakuraPlayerData");
+    expect(mod.isPortableMode).toBe(true);
+    expect(process.env.SPLAYER_PORTABLE).toBe("1");
+    expect(state.currentUserData).toBe(expected);
+    expect(state.currentSessionData).toBe(expected);
+    expect(mod.dataRoot).toBe(path.join(expected, "app-data"));
+    expect(existsSync(expected)).toBe(true);
+  });
+
+  it("存在 SakuraPlayerData 目录时自动启用便携模式", async () => {
+    const expected = path.join(tempRoot, "SakuraPlayerData");
+    mkdirSync(expected);
+    const mod = await import("./paths");
+    expect(mod.isPortableMode).toBe(true);
+    expect(process.env.SPLAYER_PORTABLE).toBe("1");
+    expect(state.currentUserData).toBe(expected);
+    expect(state.currentSessionData).toBe(expected);
+  });
+
+  it("未打包环境无 PORTABLE_EXECUTABLE_DIR 时即使有哨兵也不启用便携模式", async () => {
+    state.isPackaged = false;
+    writeFileSync(path.join(tempRoot, ".portable"), "");
+    const mod = await import("./paths");
+    expect(mod.isPortableMode).toBe(false);
+    expect(state.currentUserData).toBe(state.defaultUserData);
+  });
+
+  it("显式设置 PORTABLE_EXECUTABLE_DIR 时写入独立目录并与上游目录隔离", async () => {
+    state.isPackaged = false;
+    const portableDir = path.join(tempRoot, "legacy-portable");
+    mkdirSync(path.join(portableDir, "UserData"), { recursive: true });
     vi.stubEnv("PORTABLE_EXECUTABLE_DIR", portableDir);
-    mocks.existsSync.mockImplementation((candidate: string) => candidate === upstreamData);
-
-    const paths = await import("./paths");
-    expect(mocks.mkdirSync).toHaveBeenCalledExactlyOnceWith(sakuraData, { recursive: true });
-    expect(mocks.setPath).toHaveBeenCalledWith("userData", sakuraData);
-    expect(mocks.setPath).toHaveBeenCalledWith("sessionData", sakuraData);
-    expect(paths.dataRoot).toBe(path.join(sakuraData, "app-data"));
-    expect(paths.configDir).toBe(path.join(sakuraData, "app-data", "config"));
-    expect(paths.databaseDir).toBe(path.join(sakuraData, "app-data", "database"));
-    expect(paths.defaultCacheDir).toBe(path.join(sakuraData, "app-data", "cache"));
-    expect(paths.logsDir).toBe(path.join(sakuraData, "app-data", "logs"));
-    expect(paths.pluginsDir).toBe(path.join(sakuraData, "app-data", "plugins"));
-    expect(mocks.existsSync).not.toHaveBeenCalledWith(upstreamData);
-  });
-
-  it("独立目录已存在时复用它，不退回上游目录", async () => {
-    vi.stubEnv("PORTABLE_EXECUTABLE_DIR", portableDir);
-    mocks.existsSync.mockReturnValue(true);
-
-    const paths = await import("./paths");
-    expect(paths.dataRoot).toBe(path.join(sakuraData, "app-data"));
-    expect(mocks.mkdirSync).not.toHaveBeenCalled();
-    expect(mocks.setPath).not.toHaveBeenCalledWith("userData", upstreamData);
+    const mod = await import("./paths");
+    const expected = path.join(portableDir, "SakuraPlayerData");
+    expect(mod.isPortableMode).toBe(true);
+    expect(process.env.SPLAYER_PORTABLE).toBe("1");
+    expect(state.currentUserData).toBe(expected);
+    expect(state.currentSessionData).toBe(expected);
+    expect(mod.configDir).toBe(path.join(expected, "app-data", "config"));
+    expect(existsSync(expected)).toBe(true);
   });
 });

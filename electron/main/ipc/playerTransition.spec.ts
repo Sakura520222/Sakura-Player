@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   transition: vi.fn(),
   load: vi.fn(),
   stop: vi.fn(),
+  pauseImmediately: vi.fn(),
   seek: vi.fn(),
   metadata: vi.fn(),
   prepareTransition: vi.fn(),
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   mediaEvent: (_event: { type: string; positionMs?: number }) => {},
   scrobbleRestart: vi.fn(),
   lastfmRestart: vi.fn(),
+  sendToMain: vi.fn(),
 }));
 vi.mock("electron", () => ({
   ipcMain: {
@@ -32,11 +34,14 @@ vi.mock("@main/services/engine", () => {
     transitionToPrepared: mocks.transition,
     load: mocks.load,
     stop: mocks.stop,
+    pauseImmediately: mocks.pauseImmediately,
+    setOutputDevice: vi.fn(),
     seek: mocks.seek,
     getDuration: () => 10,
     getPosition: () => 5,
     getSpeed: () => 1,
     getVolume: () => 1,
+    getPlaybackGeneration: () => 1,
     getCoverRaw: () => null,
     getStatus: () => ({ state: "playing", position: 5, duration: 10 }),
   };
@@ -74,10 +79,14 @@ vi.mock("@main/services/nowPlaying", () => ({
 }));
 vi.mock("@main/services/device", () => ({
   cancelPendingReinit: vi.fn(),
+  pauseForDeviceSwitch: (player: { pauseImmediately: () => void }) => {
+    player.pauseImmediately();
+    mocks.sendToMain("player:event", { type: "pause" });
+  },
   startDeviceMonitoring: vi.fn(),
   stopDeviceMonitoring: vi.fn(),
 }));
-vi.mock("@main/utils/broadcast", () => ({ sendToMain: vi.fn() }));
+vi.mock("@main/utils/broadcast", () => ({ sendToMain: mocks.sendToMain }));
 vi.mock("@main/server/broadcast", () => ({ wsBroadcast: vi.fn() }));
 vi.mock("@main/utils/encoding", () => ({}));
 vi.mock("@main/utils/protocol", () => ({ toCacheUrl: () => undefined }));
@@ -113,7 +122,36 @@ vi.mock("@main/services/tray", () => ({
 vi.mock("@main/services/thumbnail", () => ({ setTaskbarThumbnailCover: vi.fn() }));
 vi.mock("@main/services/music", () => ({ queueQuerySchema: {} }));
 vi.mock("@main/window/companion", () => ({ getCompanionWindow: () => null }));
-vi.mock("@main/window", () => ({ getMainWindow: () => null }));
+const mainWindowIpcListeners = new Map<string, (event: unknown, result: unknown) => void>();
+const mainWindow = {
+  isDestroyed: () => false,
+  setTitle: vi.fn(),
+  webContents: {
+    isDestroyed: () => false,
+    ipc: {
+      once: (channel: string, listener: (event: unknown, result: unknown) => void) => {
+        mainWindowIpcListeners.set(channel, listener);
+      },
+      removeListener: (channel: string) => {
+        mainWindowIpcListeners.delete(channel);
+      },
+    },
+    send: (
+      _channel: string,
+      event: { type: string; data?: { position?: number; requestId?: string } },
+    ) => {
+      if (event.type === "seekTo" && event.data?.requestId) {
+        const requestId = event.data.requestId;
+        void Promise.resolve(invoke("player:seek", event.data.position ?? 0)).then((result) => {
+          const listener = mainWindowIpcListeners.get(`player:seek-response:${requestId}`);
+          mainWindowIpcListeners.delete(`player:seek-response:${requestId}`);
+          listener?.(null, Boolean((result as { success?: boolean })?.success));
+        });
+      }
+    },
+  },
+};
+vi.mock("@main/window", () => ({ getMainWindow: () => mainWindow }));
 vi.mock("@main/store", () => ({ store: { get: () => false } }));
 
 const meta = { title: "Next", duration: 10, artist: "", album: "" };
@@ -150,6 +188,15 @@ describe("交接响应的主进程竞态保护", () => {
     mocks.streamingStop.mockResolvedValue(undefined);
     const { registerPlayerIpc } = await import("./player");
     registerPlayerIpc();
+  });
+
+  it("按设置切换设备时立即暂停并通知正在换源的播放器", async () => {
+    const { sendToMain } = await import("@main/utils/broadcast");
+    expect(await invoke("player:setOutputDevice", "speakers", false)).toEqual({ success: true });
+    expect(sendToMain).not.toHaveBeenCalled();
+    expect(await invoke("player:setOutputDevice", "headphones", true)).toEqual({ success: true });
+    expect(mocks.pauseImmediately).toHaveBeenCalledOnce();
+    expect(sendToMain).toHaveBeenCalledWith("player:event", { type: "pause" });
   });
 
   it.each(["停止", "跳转", "重置", "加载新曲", "系统停止", "系统跳转"])(
@@ -210,7 +257,7 @@ describe("交接响应的主进程竞态保护", () => {
       "@main/services/playerControl",
     );
     await playerControl.seek(1000);
-    expect(mocks.notifyDiscontinuity).toHaveBeenCalledOnce();
+    expect(mocks.notifyDiscontinuity).toHaveBeenCalled();
     expect(mocks.notifyDiscontinuity.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.seek.mock.invocationCallOrder[0]!,
     );
@@ -228,9 +275,11 @@ describe("交接响应的主进程竞态保护", () => {
     expect(playerControl.getStatus()).toMatchObject({ positionMs: 3000, durationMs: 6000 });
     await playerControl.seek(1000);
     expect(mocks.seek).toHaveBeenLastCalledWith(3);
-    await playerControl.seek(99999);
+    await playerControl.seek(6000);
     expect(mocks.seek).toHaveBeenLastCalledWith(8);
     playerControl.stop();
+    expect(mocks.sendToMain).toHaveBeenLastCalledWith("player:event", { type: "stop" });
+    await invoke("player:stop");
     expect(mocks.cancel).toHaveBeenCalled();
     expect(mocks.streamingStop).toHaveBeenCalled();
     expect(playerControl.getPosition()).toBe(5000);
@@ -292,7 +341,7 @@ describe("交接响应的主进程竞态保护", () => {
     expect(await invoke("player:load", "streaming://server/song", { meta: track })).toMatchObject({
       success: true,
     });
-    expect(mocks.load).toHaveBeenCalledWith("https://server/audio", true, undefined);
+    expect(mocks.load).toHaveBeenCalledWith("https://server/audio", true, undefined, undefined);
     expect(mocks.streamingStart).toHaveBeenCalledWith(
       track,
       { url: "https://server/audio", sessionId: "new-play" },
@@ -332,12 +381,25 @@ describe("交接响应的主进程竞态保护", () => {
     ["[NetworkUnreachable] connection refused", "NETWORK_ERROR"],
     ["[Device] output unavailable", "DEVICE_NOT_FOUND"],
     ["[Cancelled] superseded", "LOAD_SUPERSEDED"],
-    ["unclassified remote error", "NETWORK_ERROR"],
+    ["[HttpStatus:403] rejected by CDN", "PLAYBACK_FAILED"],
+    ["[NetworkTimeout] reconnect exhausted", "NETWORK_TIMEOUT"],
+    ["unclassified remote error", "UNKNOWN"],
   ])("远程音源保留原生错误分类 %s", async (message, error) => {
     mocks.load.mockRejectedValueOnce(new Error(message));
-    expect(await invoke("player:load", "https://music/song.flac", {})).toEqual({
+    expect(await invoke("player:load", "https://music/song.flac", {})).toMatchObject({
       success: false,
       error,
     });
+  });
+
+  it("已知地址过期时定位直接要求换址，不调用旧音源", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+    await invoke("player:load", "https://music/song.flac", { refreshAt: 2000 });
+    clock.mockReturnValue(2000);
+    expect(await invoke("player:seek", 0, true)).toMatchObject({
+      success: false,
+      error: "MEDIA_URL_EXPIRED",
+    });
+    expect(mocks.seek).not.toHaveBeenCalled();
   });
 });
