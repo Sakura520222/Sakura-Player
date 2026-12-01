@@ -86,6 +86,16 @@ onMounted(() => {
 
 const songListRef = shallowRef<InstanceType<typeof SongList> | null>(null);
 
+/** 按当前列表顺序获取可复制的本地音频路径，CUE 分轨使用源音频路径 */
+const localFilePaths = computed(() =>
+  tab.value === "local"
+    ? (songListRef.value?.sortedItems ?? [])
+        .filter((track) => track.source === "local")
+        .map((track) => track.cueAudioPath ?? track.path)
+        .filter(Boolean)
+    : [],
+);
+
 /** 更多菜单 */
 const moreMenuItems = computed<DropdownMenuItem[]>(() => {
   const items: DropdownMenuItem[] = [];
@@ -107,9 +117,21 @@ const moreMenuItems = computed<DropdownMenuItem[]>(() => {
     icon: markRaw(IconLucideCopy),
     disabled: !songListRef.value?.sortedItems.length,
   });
+  if (tab.value === "local") {
+    items.push({
+      key: "copyPath",
+      label: t("songList.context.copyPath"),
+      icon: markRaw(IconLucideCopy),
+      disabled: !localFilePaths.value.length,
+    });
+  }
   return items;
 });
 
+/**
+ * 执行喜欢列表工具栏的菜单操作
+ * @param key - 选中的菜单项标识
+ */
 const handleMoreMenu = async (key: string): Promise<void> => {
   if (key === "refresh") {
     user.ensureLikedPlaylist(true);
@@ -125,6 +147,8 @@ const handleMoreMenu = async (key: string): Promise<void> => {
         )
         .join("\n"),
     );
+  } else if (key === "copyPath" && localFilePaths.value.length) {
+    await copy(localFilePaths.value.join("\n"));
   }
 };
 </script>
