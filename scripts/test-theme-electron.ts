@@ -750,9 +750,9 @@ try {
         const dock = document.querySelector('.liquid-dock').getBoundingClientRect();
         const group = shortcuts.getBoundingClientRect();
         return shortcuts.querySelectorAll('button').length === 2 &&
-          group.left > dock.right && Math.abs(group.bottom - dock.bottom) <= 1;
+          getComputedStyle(shortcuts).flexDirection === 'column' && group.bottom < dock.top;
       })()`),
-        "wide song shortcuts beside the dock",
+        "wide song shortcuts are above the dock",
         4000,
       );
       await send("Emulation.clearDeviceMetricsOverride");
@@ -763,7 +763,7 @@ try {
         const dock = document.querySelector('.liquid-dock').getBoundingClientRect();
         const group = shortcuts.getBoundingClientRect();
         return shortcuts.querySelectorAll('button').length === 2 &&
-          getComputedStyle(shortcuts).flexDirection === 'row' && group.bottom < dock.top;
+          getComputedStyle(shortcuts).flexDirection === 'column' && group.bottom < dock.top;
       })()`),
         "compact song shortcuts are above the dock",
       );
@@ -821,6 +821,24 @@ try {
       await evaluate(
         "document.querySelector('.liquid-playing-dock')?.getBoundingClientRect().bottom < innerHeight - 8",
       ),
+    );
+    assert.ok(
+      await evaluate(`(() => {
+        const topRight = Math.max(
+          ...[...document.querySelectorAll('.liquid-playing-top button')].map(
+            (button) => button.getBoundingClientRect().right,
+          ),
+        );
+        const actions = document
+          .querySelector('.liquid-playing-lyrics [data-lyric-actions]')
+          ?.getBoundingClientRect();
+        const stage = document.querySelector('.liquid-playing-stage')?.getBoundingClientRect();
+        if (!actions || !stage || !Number.isFinite(topRight)) return false;
+        const actionsMid = (actions.top + actions.bottom) / 2;
+        const stageMid = (stage.top + stage.bottom) / 2;
+        return Math.abs(actions.right - topRight) <= 1 && Math.abs(actionsMid - stageMid) <= 1;
+      })()`),
+      "Liquid lyric actions align with top bar right edge and stage vertical center",
     );
     assert.equal(
       await evaluate("window.sharedCoverSeen"),
