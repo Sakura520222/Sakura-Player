@@ -128,9 +128,11 @@ export interface LyricSearchCandidate extends LyricManualMatch {
 export type LyricSearchResponse =
   { ok: true; data: LyricSearchCandidate[] } | { ok: false; error: string };
 
-/** TTML 抓取 IPC 响应 */
-export type LyricTTMLResponse = { ok: true; data: string | null } | { ok: false; error: string };
-export type LocalTtmlResponse =
+/** 歌词原文读取结果 */
+export type LyricTextResponse = { ok: true; data: string | null } | { ok: false; error: string };
+
+/** 本地歌词库命中响应：内容必带，TTML 附原词附件，LRC 附翻译/音译 sidecar */
+export type LocalLyricResponse =
   { ok: true; data: LyricInput | null } | { ok: false; error: string };
 
 export const LYRIC_COMPATIBLE_FORMATS = ["lrc", "enhanced-lrc", "yrc", "qrc", "lys"] as const;
@@ -193,7 +195,7 @@ export interface LyricsApi {
     track: Track,
   ) => Promise<LyricSearchResponse>;
   /** 按 AMLL 条目 id 取 TTML 歌词 */
-  fetchTTMLById: (id: string) => Promise<LyricTTMLResponse>;
+  fetchTTMLById: (id: string) => Promise<LyricTextResponse>;
   /** 读取歌曲的手动选择 */
   getManualMatch: (track: Track) => Promise<LyricManualMatch | null>;
   /** 保存歌曲的手动选择 */
@@ -201,12 +203,17 @@ export interface LyricsApi {
   /** 清除歌曲的手动选择 */
   clearManualMatch: (track: Track) => Promise<void>;
   /** 抓取 AMLL TTML DB 的 TTML 歌词，仅 NCM/QM 适用 */
-  fetchTTMLOverlay: (track: Track, platform: "netease" | "qqmusic") => Promise<LyricTTMLResponse>;
+  fetchTTMLOverlay: (track: Track, platform: "netease" | "qqmusic") => Promise<LyricTextResponse>;
   /** 按 Track 元数据搜索 AMLL TTML DB，用于没有可用平台 ID 或 ID 未命中的歌曲 */
-  searchTTML: (track: Track) => Promise<LyricTTMLResponse>;
-  /** 在本地 TTML 歌词库中按元信息匹配，命中返回 TTML 原文 */
-  matchLocalTTML: (track: Track) => Promise<LocalTtmlResponse>;
-  /** 弹出目录选择器，返回所选本地 TTML 歌词库目录 */
+  searchTTML: (track: Track) => Promise<LyricTextResponse>;
+  /**
+   * 在本地歌词库中按歌曲信息和格式偏好匹配，命中含 TTML 原词附件与 LRC sidecar
+   * @param track - 当前歌曲
+   * @param order - 用户设置的格式顺序
+   * @returns 歌词及附件读取结果
+   */
+  matchLocalLyric: (track: Track, order: readonly LyricFormat[]) => Promise<LocalLyricResponse>;
+  /** 弹出目录选择器，返回所选本地歌词库目录 */
   pickLyricRepoDir: () => Promise<string | null>;
   /** 保存同名 LRC 或另存为，并按配置保存 TTML 到本地库 */
   saveFiles: (request: LyricSaveFilesRequest) => Promise<LyricSaveFilesResult>;

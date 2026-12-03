@@ -120,7 +120,8 @@ export const saveLyricFiles = (request: LyricSaveFilesRequest): Promise<LyricSav
       const useRepo = target === "ttml" && !request.saveTtmlAs;
       if (
         useRepo &&
-        (!store.get("localLyric.enableLocalTTMLOverride") || !store.get("localLyric.repoDir"))
+        (!store.get("localLyric.enableLocalLyricOverride") ||
+          store.get("localLyric.repoDirs").length === 0)
       )
         continue;
       try {
@@ -196,7 +197,8 @@ export const previewLyricFiles = async (
     if (
       target === "ttml" &&
       !request.saveTtmlAs &&
-      (!store.get("localLyric.enableLocalTTMLOverride") || !store.get("localLyric.repoDir"))
+      (!store.get("localLyric.enableLocalLyricOverride") ||
+        store.get("localLyric.repoDirs").length === 0)
     )
       continue;
     const selected =

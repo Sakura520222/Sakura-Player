@@ -6,12 +6,12 @@ import type { Track } from "@shared/types/player";
 
 const state = vi.hoisted(() => ({
   enabled: true,
-  dir: "",
+  dirs: [] as string[],
   showSaveDialog: vi.fn(),
 }));
 vi.mock("electron", () => ({ dialog: { showSaveDialog: state.showSaveDialog } }));
 vi.mock("@main/store", () => ({
-  store: { get: (key: string) => (key === "localLyric.repoDir" ? state.dir : state.enabled) },
+  store: { get: (key: string) => (key === "localLyric.repoDirs" ? state.dirs : state.enabled) },
 }));
 vi.mock("@main/utils/logger", () => ({ coreLog: { info: vi.fn(), warn: vi.fn() } }));
 vi.mock("@main/database/lyricMatchCache", () => ({
@@ -20,7 +20,7 @@ vi.mock("@main/database/lyricMatchCache", () => ({
 }));
 
 import { previewLyricFiles, saveLyricFiles } from "./lyricSave";
-import { matchLocalTTML } from "./localLyricRepo";
+import { matchLocalLyric } from "./localLyricRepo";
 import { readLyricDocument } from "./lyricDocument";
 import { serializeTtmlLyrics } from "@shared/utils/lyricTtmlExport";
 import { parseExportTtml } from "@shared/utils/lyricTtml";
@@ -33,10 +33,10 @@ const lrc = "[00:01.00]歌词\n[00:01.00]翻译";
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "sakura-lyric-save-test-"));
-  state.dir = join(root, "repo");
+  state.dirs = [join(root, "repo")];
   state.enabled = true;
   state.showSaveDialog.mockReset();
-  await mkdir(state.dir);
+  await mkdir(state.dirs[0]);
   track = {
     id: "local-1",
     source: "local",
@@ -122,7 +122,7 @@ describe("歌词文件保存", () => {
 
   it("预览读取同名 LRC 和已匹配 TTML，读取前后文件不变且实际保存使用相同路径", async () => {
     const lrcPath = join(root, "music.v2.lrc");
-    const ttmlPath = join(state.dir, "existing.ttml");
+    const ttmlPath = join(state.dirs[0], "existing.ttml");
     await writeFile(lrcPath, "[00:01.00]旧歌词\r\n", "utf8");
     await writeFile(
       ttmlPath,
@@ -153,7 +153,7 @@ describe("歌词文件保存", () => {
     const preview = await previewLyricFiles({ track, lrc, ttml });
     expect(preview.lrc).toMatchObject({ status: "ready", content: "", exists: false });
     expect(preview.ttml).toMatchObject({ status: "ready", content: "", exists: false });
-    expect(await readdir(state.dir)).toEqual([]);
+    expect(await readdir(state.dirs[0])).toEqual([]);
     expect(await readdir(root)).toEqual(expect.arrayContaining(["music.v2.flac", "repo"]));
     expect(await readdir(root)).toHaveLength(2);
     await mkdir(join(root, "music.v2.lrc"));
@@ -194,33 +194,33 @@ describe("歌词文件保存", () => {
     expect(result.lrc).toEqual({ status: "saved", path: join(root, "music.v2.lrc") });
     expect(await readFile(join(root, "music.v2.lrc"), "utf8")).toBe(lrc);
     expect(result.ttml?.status).toBe("saved");
-    expect((await matchLocalTTML(track))?.content).toBe(ttml);
+    expect((await matchLocalLyric(track))?.content).toBe(ttml);
     expect(await readFile(track.path!, "utf8")).toBe("audio fixture");
   });
 
   it("覆盖已匹配的子目录 TTML 并刷新已有索引，不产生重复文件", async () => {
-    const nested = join(state.dir, "nested");
+    const nested = join(state.dirs[0], "nested");
     await mkdir(nested);
     const file = join(nested, "existing.ttml");
     const old = ttml;
     await writeFile(file, old);
-    expect((await matchLocalTTML(track))?.content).toBe(old);
-    const parentMtime = (await stat(state.dir)).mtimeMs;
+    expect((await matchLocalLyric(track))?.content).toBe(old);
+    const parentMtime = (await stat(state.dirs[0])).mtimeMs;
     const next = old.replace("歌词", "新歌词");
     expect((await saveLyricFiles({ track, ttml: next })).ttml).toEqual({
       status: "saved",
       path: file,
     });
-    expect((await stat(state.dir)).mtimeMs).toBe(parentMtime);
-    expect((await matchLocalTTML(track))?.content).toBe(next);
-    expect(await readdir(state.dir)).toEqual(["nested"]);
+    expect((await stat(state.dirs[0])).mtimeMs).toBe(parentMtime);
+    expect((await matchLocalLyric(track))?.content).toBe(next);
+    expect(await readdir(state.dirs[0])).toEqual(["nested"]);
   });
 
   it("关闭本地库或未配置目录时不保存 TTML", async () => {
     state.enabled = false;
     expect(await saveLyricFiles({ track, ttml })).toEqual({});
     state.enabled = true;
-    state.dir = "";
+    state.dirs = [];
     expect(await saveLyricFiles({ track, ttml })).toEqual({});
     expect(await readdir(join(root, "repo"))).toEqual([]);
   });
@@ -230,7 +230,7 @@ describe("歌词文件保存", () => {
     const first = await saveLyricFiles({ track: missingTrack, lrc, ttml });
     expect(first.lrc?.status).toBe("failed");
     expect(first.ttml?.status).toBe("saved");
-    state.dir = join(root, "missing-repo");
+    state.dirs = [join(root, "missing-repo")];
     const second = await saveLyricFiles({ track, lrc, ttml });
     expect(second.lrc?.status).toBe("saved");
     expect(second.ttml?.status).toBe("failed");
@@ -257,6 +257,6 @@ describe("歌词文件保存", () => {
     const result = await saveLyricFiles({ track: online, lrc, ttml });
     expect(result.lrc).toEqual({ status: "canceled" });
     expect(result.ttml?.status).toBe("saved");
-    expect((await matchLocalTTML(online))?.content).toBe(ttml);
+    expect((await matchLocalLyric(online))?.content).toBe(ttml);
   });
 });

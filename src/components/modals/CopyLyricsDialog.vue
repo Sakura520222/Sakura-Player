@@ -149,7 +149,9 @@ const canWriteMetadata = computed(
   () => media.track?.source === "local" && !!media.track.path && !media.track.cuePath,
 );
 const hasTtmlRepo = computed(
-  () => settings.system.localLyric.enableLocalTTMLOverride && !!settings.system.localLyric.repoDir,
+  () =>
+    settings.system.localLyric.enableLocalLyricOverride &&
+    settings.system.localLyric.repoDirs.length > 0,
 );
 const hasTranslation = computed(() => media.parsedLyric.some((line) => line.translatedLyric));
 const hasRomanization = computed(() =>
@@ -180,7 +182,7 @@ const canSaveLyrics = computed(() => {
 });
 
 watch(
-  [() => props.open, saveSnapshot, () => settings.system.localLyric.repoDir],
+  [() => props.open, saveSnapshot, () => settings.system.localLyric.repoDirs],
   () => {
     previewRequestId++;
     previewing.value = false;

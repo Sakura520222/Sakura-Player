@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import { syncCompanionConfig } from "@main/services/companion";
 import { dialog, ipcMain } from "electron";
 import { store } from "@main/store";
+import { pruneLocalLyricRepos } from "@main/services/localLyricRepo";
 import type { ConfigPath } from "@main/store/types";
 import { systemLog } from "@main/utils/logger";
 import {
@@ -52,6 +53,11 @@ const applyConfigChange = (keyPath: string, value: unknown): void => {
     broadcast("companion:configChange", store.get("companion"));
   }
   switch (keyPath) {
+    case "localLyric":
+    case "localLyric.repoDirs":
+    case "localLyric.enableLocalLyricOverride":
+      pruneLocalLyricRepos();
+      break;
     case "player.keepScreenAwake":
       refreshPowerBlocker();
       break;
@@ -180,6 +186,7 @@ export const registerConfigIpc = (): void => {
     applyDynamicIslandAlwaysOnTop(store.get("dynamicIsland.alwaysOnTop"));
     broadcast("desktopLyric:configChange", store.get("desktopLyric"));
     broadcast("dynamicIsland:configChange", store.get("dynamicIsland"));
+    pruneLocalLyricRepos();
     syncUpdateChannel();
     syncDynamicIslandVisibility();
     refreshPowerBlocker();
@@ -195,6 +202,7 @@ export const registerConfigIpc = (): void => {
     applyDynamicIslandAlwaysOnTop(store.get("dynamicIsland.alwaysOnTop"));
     broadcast("desktopLyric:configChange", store.get("desktopLyric"));
     broadcast("dynamicIsland:configChange", store.get("dynamicIsland"));
+    pruneLocalLyricRepos();
     syncUpdateChannel();
     syncDynamicIslandVisibility();
     refreshPowerBlocker();

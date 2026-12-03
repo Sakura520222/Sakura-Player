@@ -27,7 +27,7 @@ let media: {
   lyricContent: LyricInput | null;
   getLyricExportLines: () => LyricLine[];
 };
-let settings: { system: { localLyric: { enableLocalTTMLOverride: boolean; repoDir: string } } };
+let settings: { system: { localLyric: { enableLocalLyricOverride: boolean; repoDirs: string[] } } };
 vi.mock("@/stores/media", () => ({ useMediaStore: () => media }));
 vi.mock("@/stores/settings", () => ({ useSettingsStore: () => settings }));
 vi.mock("@/stores/theme", () => ({ useThemeStore: () => ({ coverColor: "#000" }) }));
@@ -89,7 +89,9 @@ beforeEach(() => {
     lyricFormat: "yrc",
     lyricContent: { content: "raw lyric" },
   });
-  settings = reactive({ system: { localLyric: { enableLocalTTMLOverride: false, repoDir: "" } } });
+  settings = reactive({
+    system: { localLyric: { enableLocalLyricOverride: false, repoDirs: [] } },
+  });
   mocks.saveFiles
     .mockReset()
     .mockResolvedValue({ lrc: { status: "saved", path: "C:/Music/song.lrc" } });
@@ -159,7 +161,7 @@ describe("歌词保存弹窗", () => {
       translation: { status: "ready", content: "旧译文" },
       romanization: { status: "ready", content: "旧音译" },
     });
-    settings.system.localLyric = { enableLocalTTMLOverride: true, repoDir: "C:/Lyrics" };
+    settings.system.localLyric = { enableLocalLyricOverride: true, repoDirs: ["C:/Lyrics"] };
     const wrapper = mountDialog();
     await wrapper.setProps({ open: true });
     await label(wrapper, "兼容格式").setValue(true);

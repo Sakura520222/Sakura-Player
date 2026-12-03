@@ -48,12 +48,14 @@ Sakura Player supports TTML, LYS, QRC, KRC, YRC, LRC, ASS, and SRT, including wo
 - Configure the AMLL TTML DB URL template. It must contain `%p` for platform and `%s` for song ID.
 - When a match is found, its timed words, translation, and romanization are used.
 
-### Local TTML library
+### Local lyrics library
 
-If you maintain your own TTML files, select a local directory as a lyrics library:
+If you maintain your own lyric files, register one or more local folders as a lyrics library:
 
-- Enable **Settings → Lyrics → Local TTML lyrics library** (Beta).
-- Choose a folder containing `.ttml` files. Matching uses song IDs or metadata such as title and artist; one file can associate with multiple platform song IDs.
+- Enable **Settings → Lyrics → Lyric Extensions → Local lyrics library** (Beta).
+- Add folders containing lyric files. `.ttml`, `.lrc`, `.lys`, `.ass`, and `.srt` are supported, and folders are scanned recursively.
+- Tracks are matched by metadata (TTML `<amll:meta>`, LRC / LyS `[ti:]` / `[ar:]`) or by the numeric song ID in the file name (`songID.ext` or `any-prefix.songID.ext`; supported for NetEase Cloud Music and QQ Music).
+- For equally good matches, the configured lyric format order applies. Earlier folders take priority within the same format.
 - A local match takes precedence over online lyrics.
 
 ### Lyrics windows
