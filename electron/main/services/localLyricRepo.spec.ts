@@ -144,17 +144,18 @@ it("保存路径复用任一目录中已命中的文件，并重新读取更新�
   const first = join(root, "A");
   const second = join(root, "B");
   for (const dir of [first, second]) await mkdir(dir);
-  await writeFile(
-    join(first, "77.ttml"),
-    "<tt><amll:meta key='ncmMusicId' value='77'/>" +
-      "<amll:meta key='ncmMusicId' value='78'/></tt>",
-  );
+  const existing =
+    '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:amll="http://www.example.com/ns/amll">' +
+    '<head><metadata><amll:meta key="ncmMusicId" value="77"/>' +
+    '<amll:meta key="ncmMusicId" value="78"/></metadata></head>' +
+    '<body><div><p begin="0s" end="1s">词</p></div></body></tt>';
+  await writeFile(join(first, "77.ttml"), existing);
   state.dirs = [second, first];
   // 先触发一次匹配建立索引，保存路径按第二个平台 ID 复用已有文件
   await matchLocalLyric({ ...song, id: "77" });
   const track = { ...song, id: "78" };
   expect(await getLocalTTMLSavePath(track)).toBe(join(first, "77.ttml"));
-  const updated = "<tt><amll:meta key='ncmMusicId' value='78'/>更新</tt>";
+  const updated = existing.replace("词", "更新");
   expect(await saveLocalTTML(track, updated)).toBe(join(first, "77.ttml"));
   expect(await readFile(join(first, "77.ttml"), "utf8")).toBe(updated);
   expect(await matchLocalLyric(track)).toMatchObject({ content: updated });
@@ -166,7 +167,10 @@ it("库中无命中时保存到首个目录并生成稳定文件名，新文件�
   expect(path).toContain(root);
   expect(path).toMatch(/\.ttml$/);
   expect(await getLocalTTMLSavePath(song)).toBe(path);
-  const text = '<tt><amll:meta key="musicName" value="夜曲"/></tt>';
+  const text =
+    '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:amll="http://www.example.com/ns/amll">' +
+    '<head><metadata><amll:meta key="musicName" value="夜曲"/></metadata></head>' +
+    '<body><div><p begin="0s" end="1s">词</p></div></body></tt>';
   expect(await saveLocalTTML(song, text)).toBe(path);
   expect(await readFile(path, "utf8")).toBe(text);
   await vi.waitFor(async () =>
